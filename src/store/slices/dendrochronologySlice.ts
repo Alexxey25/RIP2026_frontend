@@ -7,6 +7,7 @@ import {
   getDendrochronologyCart,
   getDendrochronologyDetail,
   listDendrochronologies,
+  mergeSavedUseLifeIntoDetail,
   removeDendrochronologyItem,
   saveDendrochronologyApplication,
   updateDendrochronologyItem,
@@ -18,12 +19,19 @@ import {
 import { logoutUser } from './userSlice'
 import { apiErrorMessage } from '../utils/apiError'
 
+function todayDateFilterValue(): string {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
 function defaultFilters(): ApplicationFilters {
+  const today = todayDateFilterValue()
   return {
-    fromDate: '',
-    toDate: '',
+    fromDate: today,
+    toDate: today,
     status: '',
-    creatorLogin: '',
   }
 }
 
@@ -123,6 +131,7 @@ export const saveDendrochronologyDraft = createAsyncThunk(
         dateCorrection: number
         cuttingDate: number
         samplesCount: number
+        useLife: string
       }>
     },
     { dispatch, rejectWithValue },
@@ -136,12 +145,19 @@ export const saveDendrochronologyDraft = createAsyncThunk(
             dateCorrection: item.dateCorrection,
             cuttingDate: item.cuttingDate,
             samplesCount: item.samplesCount,
+            useLife: item.useLife,
           }),
         ),
       )
-      await dispatch(fetchDendrochronologyDetail(applicationId))
+      const detail = mergeSavedUseLifeIntoDetail(
+        await getDendrochronologyDetail(applicationId),
+        items.map((item) => ({
+          constructionId: item.constructionId,
+          useLife: item.useLife,
+        })),
+      )
       await dispatch(fetchDendrochronologyCart())
-      return true
+      return detail
     } catch (error) {
       return rejectWithValue(apiErrorMessage(error))
     }
@@ -272,8 +288,9 @@ const dendrochronologySlice = createSlice({
       .addCase(saveDendrochronologyDraft.pending, (state) => {
         state.applicationMutationLoading = true
       })
-      .addCase(saveDendrochronologyDraft.fulfilled, (state) => {
+      .addCase(saveDendrochronologyDraft.fulfilled, (state, action) => {
         state.applicationMutationLoading = false
+        state.detail = action.payload
       })
       .addCase(saveDendrochronologyDraft.rejected, (state) => {
         state.applicationMutationLoading = false

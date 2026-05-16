@@ -19,6 +19,7 @@ export interface DendrochronologyApplication {
   finish_date?: string | null
   title?: string | null
   build_year?: number | null
+  total_samples?: number
   constructions_count?: number
   incomplete_items_count?: number
 }
@@ -32,6 +33,8 @@ export interface DendrochronologyConstructionItem {
   cutting_date: number
   samples_count: number
   sort_order?: number
+  /** См. ответ API: итоговый use-life (переопределение или из справочника) */
+  use_life?: string
 }
 
 export interface DendrochronologyDetail {
@@ -43,7 +46,6 @@ export interface ApplicationFilters {
   fromDate: string
   toDate: string
   status: string
-  creatorLogin: string
 }
 
 const LOCAL_DRAFT_KEY = 'dendrochronology-local-draft'
@@ -149,6 +151,7 @@ function normalizeApplication(value: unknown): DendrochronologyApplication {
       ]) ?? null,
     title: typeof data.title === 'string' ? data.title : null,
     build_year: normalizeNumber(data.build_year ?? data.buildYear ?? data.build_date, undefined),
+    total_samples: normalizeNumber(data.total_samples ?? data.totalSamples, undefined),
     constructions_count: normalizeNumber(data.constructions_count, undefined),
     incomplete_items_count: normalizeNumber(data.incomplete_items_count, undefined),
   }
@@ -156,10 +159,11 @@ function normalizeApplication(value: unknown): DendrochronologyApplication {
 
 function normalizeItem(value: unknown): DendrochronologyConstructionItem {
   const data = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const rawUseLife = data.use_life ?? data.useLife
   return {
     item_id: normalizeNumber(data.item_id ?? data.itemId ?? data.ID, undefined),
     dendrochronology_id: normalizeNumber(data.dendrochronology_id ?? data.application_id),
-    construction_id: normalizeNumber(data.construction_id ?? data.constructionId ?? data.id),
+    construction_id: normalizeNumber(data.construction_id ?? data.constructionId),
     quantity: Math.max(1, normalizeNumber(data.quantity ?? data.count ?? data.samples_count, 1)),
     date_correction: normalizeNumber(data.date_correction ?? data.dateCorrection, 0),
     cutting_date: normalizeNumber(data.cutting_date ?? data.cuttingDate, 0),
@@ -168,19 +172,38 @@ function normalizeItem(value: unknown): DendrochronologyConstructionItem {
       normalizeNumber(data.samples_count ?? data.samplesCount ?? data.quantity ?? data.count, 1),
     ),
     sort_order: normalizeNumber(data.sort_order, undefined),
+    use_life:
+      rawUseLife === undefined || rawUseLife === null ? undefined : String(rawUseLife),
   }
 }
 
 function normalizeDetail(value: unknown): DendrochronologyDetail | null {
   if (!value || typeof value !== 'object') return null
   const data = value as Record<string, unknown>
-  const appValue = data.dendrochronology ?? data.application ?? data.department_application ?? data
+  const nestedApp = data.dendrochronology ?? data.application ?? data.department_application
+  const appValue =
+    nestedApp && typeof nestedApp === 'object' ? nestedApp : data
   const itemsValue = data.items ?? data.constructions ?? []
   if (!Array.isArray(itemsValue)) return null
 
   return {
     dendrochronology: normalizeApplication(appValue),
     items: itemsValue.map(normalizeItem),
+  }
+}
+
+export function mergeSavedUseLifeIntoDetail(
+  detail: DendrochronologyDetail,
+  savedItems: Array<{ constructionId: number; useLife: string }>,
+): DendrochronologyDetail {
+  const byConstructionId = new Map(savedItems.map((row) => [row.constructionId, row.useLife]))
+  return {
+    ...detail,
+    items: detail.items.map((item) => {
+      const saved = byConstructionId.get(item.construction_id)
+      if (saved === undefined) return item
+      return { ...item, use_life: saved }
+    }),
   }
 }
 
@@ -353,29 +376,9 @@ export async function updateDendrochronologyItem(
     dateCorrection: number
     cuttingDate: number
     samplesCount: number
+    useLife: string
   },
 ): Promise<void> {
-  const detail = localDetailById(applicationId)
-  if (detail) {
-    const next = {
-      ...detail,
-      items: detail.items.map((item) =>
-        item.construction_id === constructionId
-          ? {
-              ...item,
-              quantity: body.samplesCount,
-              date_correction: body.dateCorrection,
-              cutting_date: body.cuttingDate,
-              samples_count: body.samplesCount,
-            }
-          : item,
-      ),
-    }
-    if (['draft', 'черновик'].includes(next.dendrochronology.status.toLowerCase())) {
-      saveLocalDraft(refreshLocalCount(next))
-    }
-  }
-
   await requestFirst<unknown>([
     generatedResponse(() =>
       api.dendrochronologyConstructions.dendrochronologyConstructionsUpdate(
@@ -385,10 +388,33 @@ export async function updateDendrochronologyItem(
           samples_count: body.samplesCount,
           cutting_date: String(body.cuttingDate),
           date_correction: String(body.dateCorrection),
+          use_life: body.useLife,
         },
       ),
     ),
   ])
+
+  const detail = localDetailById(applicationId)
+  if (!detail) return
+
+  const next = {
+    ...detail,
+    items: detail.items.map((item) =>
+      item.construction_id === constructionId
+        ? {
+            ...item,
+            quantity: body.samplesCount,
+            date_correction: body.dateCorrection,
+            cutting_date: body.cuttingDate,
+            samples_count: body.samplesCount,
+            use_life: body.useLife,
+          }
+        : item,
+    ),
+  }
+  if (['draft', 'черновик'].includes(next.dendrochronology.status.toLowerCase())) {
+    saveLocalDraft(refreshLocalCount(next))
+  }
 }
 
 export async function removeDendrochronologyItem(

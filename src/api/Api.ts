@@ -12,6 +12,7 @@ export interface SerializerDendroConstructionUpdateJSON {
   cutting_date?: string;
   date_correction?: string;
   samples_count?: number;
+  use_life?: string;
 }
 
 export interface SerializerDendroConstructionViewJSON {

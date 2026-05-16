@@ -46,6 +46,16 @@ function formatDate(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU')
 }
 
+function formatBuildYear(value: number | null | undefined): string {
+  if (value === undefined || value === null || value <= 0) return '—'
+  return `${value} г.`
+}
+
+function formatTotalSamples(value: number | undefined): string {
+  if (value === undefined || value <= 0) return '—'
+  return String(value)
+}
+
 export default function DendrochronologyApplicationsPage() {
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
@@ -75,10 +85,8 @@ export default function DendrochronologyApplicationsPage() {
 
   const visibleApplications = useMemo(() => {
     if (!isModerator) return list.filter((row) => row.status !== 'deleted')
-    const creator = filters.creatorLogin.trim().toLowerCase()
-    if (!creator) return list
-    return list.filter((row) => (row.creator_login ?? '').toLowerCase().includes(creator))
-  }, [filters.creatorLogin, isModerator, list])
+    return list
+  }, [isModerator, list])
 
   const handleApplyFilters = () => {
     dispatch(setApplicationFilters(draftFilters))
@@ -143,15 +151,6 @@ export default function DendrochronologyApplicationsPage() {
                   <option value="отклонён">Отклонена</option>
                 </Form.Select>
               </Form.Group>
-              <Form.Group>
-                <Form.Label>Создатель</Form.Label>
-                <Form.Control
-                  value={draftFilters.creatorLogin}
-                  onChange={(event) =>
-                    setDraftFilters({ ...draftFilters, creatorLogin: event.target.value })
-                  }
-                />
-              </Form.Group>
             </div>
             <button
               className="applications-page__apply-btn"
@@ -173,11 +172,11 @@ export default function DendrochronologyApplicationsPage() {
             <thead>
               <tr>
                 <th>ID</th>
-                <th>Название</th>
                 <th>Статус</th>
-                {isModerator ? <th>Создатель</th> : null}
                 <th>Создана</th>
                 <th>Формирование</th>
+                <th>Кол-во ед.</th>
+                <th>Результат</th>
                 {isModerator ? <th>Завершение</th> : null}
                 {isModerator ? <th>Модератор</th> : null}
                 {isModerator ? <th>Действия</th> : null}
@@ -198,11 +197,11 @@ export default function DendrochronologyApplicationsPage() {
                         {row.dendrochronology_id}
                       </button>
                     </td>
-                    <td>{row.title ?? '—'}</td>
                     <td>{statusLabel(row.status)}</td>
-                    {isModerator ? <td>{row.creator_login ?? '—'}</td> : null}
                     <td>{formatDate(row.created_at)}</td>
                     <td>{formatDate(row.forming_date)}</td>
+                    <td>{formatTotalSamples(row.total_samples)}</td>
+                    <td>{formatBuildYear(row.build_year)}</td>
                     {isModerator ? <td>{formatDate(row.finish_date)}</td> : null}
                     {isModerator ? <td>{row.moderator_login ?? '—'}</td> : null}
                     {isModerator ? (

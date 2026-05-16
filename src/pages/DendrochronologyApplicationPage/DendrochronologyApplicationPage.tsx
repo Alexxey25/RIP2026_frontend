@@ -5,7 +5,10 @@ import HeaderApp from '../../components/HeaderApp/HeaderApp'
 import { BreadCrumbs } from '../../components/BreadCrumbs/BreadCrumbs'
 import { ROUTES, ROUTE_LABELS } from '../../Routes'
 import { fetchConstructions, type Construction } from '../../modules/constructionsApi'
-import { getConstructionTitle } from '../../modules/dendrochronologiesApi'
+import {
+  getConstructionTitle,
+  type DendrochronologyConstructionItem,
+} from '../../modules/dendrochronologiesApi'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
   deleteDendrochronologyDraft,
@@ -43,8 +46,20 @@ function isDraftStatus(status: string | undefined): boolean {
 
 type LineFields = Record<
   number,
-  { dateCorrection: string; cuttingDate: string; samplesCount: string }
+  { dateCorrection: string; cuttingDate: string; samplesCount: string; useLife: string }
 >
+
+function resolvedUseLifeText(
+  fields: LineFields[number] | undefined,
+  item: DendrochronologyConstructionItem,
+  construction: Construction | undefined,
+): string {
+  const fromApi = item.use_life?.trim()
+  if (fromApi) return fromApi
+  const draft = fields?.useLife?.trim()
+  if (draft) return draft
+  return construction?.use_life?.trim() || '—'
+}
 
 function fieldValue(value: number, emptyWhenZero = true): string {
   if (emptyWhenZero && value === 0) return ''
@@ -68,6 +83,7 @@ export default function DendrochronologyApplicationPage() {
     useAppSelector((state) => state.dendrochronology)
   const [constructions, setConstructions] = useState<Construction[]>([])
   const [lineFields, setLineFields] = useState<LineFields>({})
+  const [editingUseLife, setEditingUseLife] = useState(false)
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -100,20 +116,32 @@ export default function DendrochronologyApplicationPage() {
   }, [detail?.items])
 
   useEffect(() => {
-    if (!detail) return
+    setEditingUseLife(false)
+  }, [applicationId])
+
+  useEffect(() => {
+    if (!detail || editingUseLife) return
     setLineFields(
       Object.fromEntries(
-        detail.items.map((item) => [
-          item.construction_id,
-          {
-            dateCorrection: fieldValue(Math.max(0, item.date_correction)),
-            cuttingDate: fieldValue(Math.max(0, item.cutting_date)),
-            samplesCount: fieldValue(Math.max(1, item.samples_count || item.quantity), false),
-          },
-        ]),
+        detail.items.map((item) => {
+          const construction = constructionById.get(item.construction_id)
+          const useLife =
+            item.use_life !== undefined && item.use_life !== null
+              ? String(item.use_life)
+              : (construction?.use_life ?? '')
+          return [
+            item.construction_id,
+            {
+              dateCorrection: fieldValue(Math.max(0, item.date_correction)),
+              cuttingDate: fieldValue(Math.max(0, item.cutting_date)),
+              samplesCount: fieldValue(Math.max(1, item.samples_count || item.quantity), false),
+              useLife,
+            },
+          ]
+        }),
       ),
     )
-  }, [detail])
+  }, [detail, constructionById, editingUseLife])
 
   const buildYear = useMemo(() => {
     if (app?.build_year && app.build_year > 0) return app.build_year
@@ -131,7 +159,7 @@ export default function DendrochronologyApplicationPage() {
 
   const updateLineField = (
     constructionId: number,
-    field: 'dateCorrection' | 'cuttingDate' | 'samplesCount',
+    field: 'dateCorrection' | 'cuttingDate' | 'samplesCount' | 'useLife',
     value: string,
   ) => {
     setLineFields((prev) => ({
@@ -140,6 +168,7 @@ export default function DendrochronologyApplicationPage() {
         dateCorrection: prev[constructionId]?.dateCorrection ?? '',
         cuttingDate: prev[constructionId]?.cuttingDate ?? '',
         samplesCount: prev[constructionId]?.samplesCount ?? '1',
+        useLife: prev[constructionId]?.useLife ?? '',
         [field]: value,
       },
     }))
@@ -157,6 +186,7 @@ export default function DendrochronologyApplicationPage() {
           1,
           parseFieldNumber(fields?.samplesCount, item.samples_count ?? item.quantity, 1),
         ),
+        useLife: (fields?.useLife ?? '').trim(),
       }
     })
 
@@ -170,8 +200,30 @@ export default function DendrochronologyApplicationPage() {
           items: itemsPayload(),
         }),
       ).unwrap()
-    } catch {
-      void 0
+    } catch (error) {
+      window.alert(typeof error === 'string' ? error : 'Не удалось сохранить заявку')
+    }
+  }
+
+  /** Перед закрытием режима правок — сохраняем все строки (use-life уходит на бэкенд в use_life_override). */
+  const handleToggleEditApplication = async () => {
+    if (!canEditDraft) return
+    if (!editingUseLife) {
+      setEditingUseLife(true)
+      return
+    }
+    if (!applicationId || !detail) return
+    try {
+      await dispatch(
+        saveDendrochronologyDraft({
+          applicationId,
+          title: 'Датировка деревянных конструкций',
+          items: itemsPayload(),
+        }),
+      ).unwrap()
+      setEditingUseLife(false)
+    } catch (error) {
+      window.alert(typeof error === 'string' ? error : 'Не удалось сохранить заявку')
     }
   }
 
@@ -208,6 +260,7 @@ export default function DendrochronologyApplicationPage() {
                 1,
                 parseFieldNumber(fields?.samplesCount, item.samples_count ?? item.quantity, 1),
               ),
+              useLife: (fields?.useLife ?? '').trim(),
             },
           ],
         }),
@@ -274,6 +327,16 @@ export default function DendrochronologyApplicationPage() {
                 <span>Статус: {statusLabel(app.status)}</span>
                 <span>Конструкций: {sortedItems.length}</span>
                 <span>Создатель: {app.creator_login ?? '—'}</span>
+                {canEditDraft ? (
+                  <button
+                    type="button"
+                    className="btn-edit-application"
+                    disabled={applicationMutationLoading}
+                    onClick={() => void handleToggleEditApplication()}
+                  >
+                    {editingUseLife ? 'Закончить редактирование' : 'Редактировать заявку'}
+                  </button>
+                ) : null}
               </div>
             </div>
 
@@ -321,7 +384,22 @@ export default function DendrochronologyApplicationPage() {
                       getConstructionTitle(item.construction_id)
                     )}
                   </span>
-                  <span>{construction?.use_life ?? '—'}</span>
+                  {canEditDraft && editingUseLife ? (
+                    <div className="qty-controls">
+                      <input
+                        type="text"
+                        className="qty-input"
+                        aria-label={`Use-life, ${construction?.title ?? getConstructionTitle(item.construction_id)}`}
+                        value={fields?.useLife ?? ''}
+                        disabled={applicationMutationLoading}
+                        onChange={(event) =>
+                          updateLineField(item.construction_id, 'useLife', event.target.value)
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <span>{resolvedUseLifeText(fields, item, construction)}</span>
+                  )}
                   <div className="qty-controls">
                     <input
                       type="number"
