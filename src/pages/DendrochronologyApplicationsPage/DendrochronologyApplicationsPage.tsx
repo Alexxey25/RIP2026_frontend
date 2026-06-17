@@ -5,10 +5,12 @@ import HeaderApp from '../../components/HeaderApp/HeaderApp'
 import { BreadCrumbs } from '../../components/BreadCrumbs/BreadCrumbs'
 import { ROUTES, ROUTE_LABELS } from '../../Routes'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { Pagination } from '../../components/Pagination/Pagination'
 import {
   fetchDendrochronologyList,
   finishDendrochronology,
   setApplicationFilters,
+  setCurrentPage,
 } from '../../store/slices/dendrochronologySlice'
 import './DendrochronologyApplicationsPage.css'
 
@@ -60,7 +62,7 @@ export default function DendrochronologyApplicationsPage() {
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
   const { isAuthenticated, isModerator } = useAppSelector((state) => state.user)
-  const { list, listLoading, listError, filters, itemMutationLoading } = useAppSelector(
+  const { list, listLoading, listError, filters, itemMutationLoading, currentPage, totalPages } = useAppSelector(
     (state) => state.dendrochronology,
   )
   const [draftFilters, setDraftFilters] = useState(filters)
@@ -95,6 +97,11 @@ export default function DendrochronologyApplicationsPage() {
 
   const handleFinish = (applicationId: number, status: 'completed' | 'rejected') => {
     void dispatch(finishDendrochronology({ applicationId, status }))
+  }
+
+  const handlePageChange = (page: number) => {
+    dispatch(setCurrentPage(page))
+    void dispatch(fetchDendrochronologyList(undefined))
   }
 
   if (!isAuthenticated) return null
@@ -239,6 +246,14 @@ export default function DendrochronologyApplicationsPage() {
         {!listLoading && visibleApplications.length === 0 ? (
           <p className="applications-page__empty">Нет заявок по текущим фильтрам.</p>
         ) : null}
+
+        {totalPages > 1 && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={handlePageChange}
+          />
+        )}
       </main>
     </div>
   )

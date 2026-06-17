@@ -45,6 +45,10 @@ interface DendrochronologyState {
   listLoading: boolean
   listError: string | null
   filters: ApplicationFilters
+  currentPage: number
+  totalPages: number
+  limit: number
+  totalItems: number
   applicationMutationLoading: boolean
   itemMutationLoading: Record<string, boolean>
 }
@@ -65,6 +69,10 @@ function buildInitialState(): DendrochronologyState {
     listLoading: false,
     listError: null,
     filters: defaultFilters(),
+    currentPage: 1,
+    totalPages: 1,
+    limit: 20,
+    totalItems: 0,
     applicationMutationLoading: false,
     itemMutationLoading: {},
   }
@@ -107,8 +115,9 @@ export const fetchDendrochronologyList = createAsyncThunk(
   'dendrochronology/fetchList',
   async (filtersArg: ApplicationFilters | undefined, { getState, rejectWithValue }) => {
     try {
-      const state = getState() as { dendrochronology: { filters: ApplicationFilters } }
-      return await listDendrochronologies(filtersArg ?? state.dendrochronology.filters)
+      const state = getState() as { dendrochronology: DendrochronologyState }
+      const { filters, currentPage, limit } = state.dendrochronology
+      return await listDendrochronologies(filtersArg ?? filters, currentPage, limit)
     } catch (error) {
       return rejectWithValue(apiErrorMessage(error))
     }
@@ -232,9 +241,14 @@ const dendrochronologySlice = createSlice({
   reducers: {
     setApplicationFilters: (state, action: PayloadAction<Partial<ApplicationFilters>>) => {
       state.filters = { ...state.filters, ...action.payload }
+      state.currentPage = 1 // reset page on filter change
     },
     resetApplicationFilters: (state) => {
       state.filters = defaultFilters()
+      state.currentPage = 1
+    },
+    setCurrentPage: (state, action: PayloadAction<number>) => {
+      state.currentPage = action.payload
     },
   },
   extraReducers: (builder) => {
@@ -279,7 +293,9 @@ const dendrochronologySlice = createSlice({
       })
       .addCase(fetchDendrochronologyList.fulfilled, (state, action) => {
         state.listLoading = false
-        state.list = action.payload
+        state.list = action.payload.data
+        state.totalItems = action.payload.total
+        state.totalPages = Math.ceil(action.payload.total / state.limit) || 1
       })
       .addCase(fetchDendrochronologyList.rejected, (state, action) => {
         state.listLoading = false
@@ -345,6 +361,6 @@ const dendrochronologySlice = createSlice({
   },
 })
 
-export const { setApplicationFilters, resetApplicationFilters } =
+export const { setApplicationFilters, resetApplicationFilters, setCurrentPage } =
   dendrochronologySlice.actions
 export default dendrochronologySlice.reducer

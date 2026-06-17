@@ -1,9 +1,22 @@
+/* eslint-disable */
+/* tslint:disable */
+// @ts-nocheck
+/*
+ * ---------------------------------------------------------------
+ * ## THIS FILE WAS GENERATED VIA SWAGGER-TYPESCRIPT-API        ##
+ * ##                                                           ##
+ * ## AUTHOR: acacode                                           ##
+ * ## SOURCE: https://github.com/acacode/swagger-typescript-api ##
+ * ---------------------------------------------------------------
+ */
+
 export interface SerializerConstructionJSON {
   construction_title?: string;
   description?: string;
   id?: number;
   image_url?: string;
   is_delete?: boolean;
+  short_description_en?: string;
   use_life?: string;
   video_url?: string;
 }
@@ -248,7 +261,7 @@ export class HttpClient<SecurityDataType = unknown> {
  * @baseUrl //localhost:8080/api
  * @contact
  *
- * REST API: каталог конструкций, заявки на дендрохронологический анализ. Без авторизации доступны только GET каталога; с JWT — методы пользователя; модератор — создание конструкций и завершение заявок.
+ * REST API
  */
 export class Api<
   SecurityDataType extends unknown,
@@ -369,13 +382,14 @@ export class Api<
         to_date?: string;
         /** Фильтр по статусу заявки */
         status?: string;
+        /** Номер страницы */
+        page?: number;
+        /** Количество элементов на странице */
+        limit?: number;
       },
       params: RequestParams = {},
     ) =>
-      this.request<
-        SerializerDendrochronologyListJSON[],
-        Record<string, string>
-      >({
+      this.request<Record<string, any>, Record<string, string>>({
         path: `/dendrochronologies`,
         method: "GET",
         query: query,
@@ -509,7 +523,7 @@ export class Api<
   };
   dendrochronologyConstructions = {
     /**
-     * @description Образцы, даты резки и коррекции для пары конструкция–заявка.
+     * @description Образцы, даты резки и коррекции для пары конструкция–заявка
      *
      * @tags dendrochronologies
      * @name DendrochronologyConstructionsUpdate

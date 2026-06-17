@@ -340,31 +340,59 @@ export async function getDendrochronologyDetail(
   }
 }
 
+export interface PaginatedDendrochronologies {
+  data: DendrochronologyApplication[]
+  total: number
+  page: number
+  limit: number
+}
+
 export async function listDendrochronologies(
   filters: ApplicationFilters,
-): Promise<DendrochronologyApplication[]> {
+  page: number = 1,
+  limit: number = 10,
+): Promise<PaginatedDendrochronologies> {
   try {
-    const params: Record<string, string> = {}
+    const params: Record<string, string | number> = { page, limit }
     if (filters.fromDate) params.from_date = filters.fromDate
     if (filters.toDate) params.to_date = filters.toDate
     if (filters.status) params.status = filters.status
-    const data = await requestFirst<unknown>([
+    const data = await requestFirst<Record<string, unknown>>([
       generatedResponse(() =>
         api.dendrochronologies.dendrochronologiesList({
-          from_date: params.from_date,
-          to_date: params.to_date,
-          status: params.status,
+          from_date: params.from_date as string,
+          to_date: params.to_date as string,
+          status: params.status as string,
+          page: params.page as number,
+          limit: params.limit as number,
         }),
       ),
     ])
+    
+    // Check if the response matches our new paginated format
+    if (data && 'data' in data && Array.isArray(data.data)) {
+      return {
+        data: data.data.map(normalizeApplication),
+        total: normalizeNumber(data.total, data.data.length),
+        page: normalizeNumber(data.page, page),
+        limit: normalizeNumber(data.limit, limit),
+      }
+    }
+    
+    // Fallback for older format if necessary
     const rows = Array.isArray(data) ? data : []
-    return rows.map(normalizeApplication)
+    return {
+      data: rows.map(normalizeApplication),
+      total: rows.length,
+      page: 1,
+      limit: rows.length || 10,
+    }
   } catch (error) {
     if (isAuthError(error)) throw error
     const rows = getLocalApplications().map((item) => item.dendrochronology)
     const draft = getLocalDraft()
     if (draft) rows.unshift(draft.dendrochronology)
-    return rows
+    return { data: rows, total: rows.length, page: 1, limit: 10 }
   }
 }
 
